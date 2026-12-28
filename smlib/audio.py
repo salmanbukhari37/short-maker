@@ -155,6 +155,25 @@ def sfx_whoosh(rng):
     return _sweep(d, 250, 5000, rng) * np.sin(np.pi * np.linspace(0, 1, int(d * SR))) ** 2
 
 
+def sfx_swoosh(rng):
+    """Pass-by swoosh for cuts: airy rise into the cut, quick fall after, with low body.
+    Its loudest point is 0.38 s in, so place it about 0.38 s before the cut."""
+    d, peak = 0.62, 0.38
+    n = int(d * SR)
+    k = int(peak * SR)
+    up = _sweep(peak, 350, 3200, rng, bands=6)
+    down = _sweep(d - peak, 3200, 700, rng, bands=4)
+    air = np.concatenate([up, down])[:n]
+    p = np.linspace(0, 1, n)
+    env = np.where(np.arange(n) < k, (np.arange(n) / k) ** 2.4,
+                   np.exp(-(np.arange(n) - k) / (0.07 * SR)))
+    body = _band(rng.standard_normal(n), 70, 320) * 0.55
+    out = (air + body) * env
+    out[:int(0.005 * SR)] *= np.linspace(0, 1, int(0.005 * SR))
+    out[-int(0.01 * SR):] *= np.linspace(1, 0, int(0.01 * SR))
+    return out
+
+
 def sfx_riser(rng):
     d = 1.5
     n = int(d * SR)
@@ -184,7 +203,7 @@ def sfx_buzz(rng):
     return _band(w, 60, 2500) * env
 
 
-SYNTH = {"boom": sfx_boom, "hit": sfx_hit, "whoosh": sfx_whoosh, "riser": sfx_riser,
+SYNTH = {"boom": sfx_boom, "hit": sfx_hit, "whoosh": sfx_whoosh, "swoosh": sfx_swoosh, "riser": sfx_riser,
          "pop": sfx_pop, "ding": sfx_ding, "buzz": sfx_buzz}
 
 

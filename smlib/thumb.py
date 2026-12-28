@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 from . import captions
 from .util import die, run, tool
 
-THUMB_KEYS = {"clip", "t", "title", "zoom", "focus", "sticker", "title_y", "brand", "flip"}
+THUMB_KEYS = {"clip", "t", "title", "zoom", "focus", "sticker", "title_y", "brand", "flip", "theme"}
 
 
 def grab_frame(clip, t):
@@ -93,6 +93,98 @@ def burst(text, style, W, scale=1.0):
     return im
 
 
+# ---------------------------------------------------------------- "vice" theme (GTA 6 / Vice City look)
+VICE = {
+    "shadow": (0.30, 0.06, 0.55),      # purple shadows
+    "high": (1.00, 0.58, 0.42),        # warm sunset highlights
+    "sky": (255, 50, 150),             # magenta haze at the top
+    "floor": (0.10, 0.01, 0.20),       # deep purple at the bottom / edges
+    "glow": (255, 40, 160),
+    "outline": (28, 4, 52),
+    "line_grads": [[(255, 255, 255), (255, 214, 236)],          # line 1: white -> blush
+                   [(255, 196, 64), (255, 92, 120), (236, 40, 190)]],  # line 2: sunset orange -> pink
+    "badge": [(255, 150, 50), (255, 50, 140), (170, 50, 255)],
+}
+
+
+def _lerp_stops(stops, t):
+    t = np.clip(t, 0, 1)[..., None]
+    n = len(stops) - 1
+    out = np.zeros(t.shape[:-1] + (3,), np.float32)
+    for i in range(n):
+        a, b = np.array(stops[i], np.float32), np.array(stops[i + 1], np.float32)
+        lo, hi = i / n, (i + 1) / n
+        k = np.clip((t - lo) / (hi - lo), 0, 1)
+        m = ((t >= lo) & ((t <= hi) if i == n - 1 else (t < hi))).astype(np.float32)
+        out += m * (a + (b - a) * k)
+    return out
+
+
+def vice_grade(im):
+    """Split-tone purple shadows / sunset highlights, magenta sky haze, purple vignette."""
+    a = np.asarray(im).astype(np.float32) / 255
+    H, W = a.shape[:2]
+    lum = (a @ np.array([0.299, 0.587, 0.114], np.float32))[..., None]
+    tint = np.array(VICE["shadow"]) * (1 - lum) + np.array(VICE["high"]) * lum
+    soft = (1 - 2 * tint) * a * a + 2 * tint * a
+    a = a * 0.5 + soft * 0.5
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    sky = 0.30 * np.clip(1 - yy / (H * 0.5), 0, 1) ** 1.4
+    c = np.array(VICE["sky"], np.float32) / 255
+    a = 1 - (1 - a) * (1 - c * sky[..., None])                      # screen
+    r = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H * 0.55) / (H / 2)) ** 2) / math.sqrt(2)
+    edge = np.clip((r - 0.45) * 1.9, 0, 1) ** 1.5 * 0.75
+    floor = np.clip((yy / H - 0.78) / 0.22, 0, 1) * 0.45
+    k = np.clip(edge + floor, 0, 0.85)[..., None]
+    a = a * (1 - k) + np.array(VICE["floor"], np.float32) * k
+    return Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8))
+
+
+def vice_text(layer, xy, text, fnt, stops, stroke_w, glow=VICE["glow"]):
+    """Gradient-filled title line with a dark-purple outline and a neon glow."""
+    w, h = layer.size
+    fill_m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(fill_m).text(xy, text, font=fnt, fill=255, anchor="mt")
+    stroke_m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(stroke_m).text(xy, text, font=fnt, fill=255, anchor="mt", stroke_width=stroke_w, stroke_fill=255)
+    for rad, alpha in ((fnt.size * 0.30, 0.7), (fnt.size * 0.09, 0.85)):
+        g = stroke_m.filter(ImageFilter.GaussianBlur(rad)).point(lambda v, a=alpha: int(v * a))
+        layer.alpha_composite(Image.merge("RGBA", [Image.new("L", (w, h), c) for c in glow] + [g]))
+    layer.alpha_composite(Image.merge("RGBA", [Image.new("L", (w, h), c) for c in VICE["outline"]] + [stroke_m]))
+    x0, y0, x1, y1 = ImageDraw.Draw(layer).textbbox(xy, text, font=fnt, anchor="mt")
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    t = ((xx - x0) / max(1, x1 - x0)) * 0.55 + ((yy - y0) / max(1, y1 - y0)) * 0.45   # diagonal sweep
+    grad = Image.fromarray(np.clip(_lerp_stops(stops, t), 0, 255).astype(np.uint8)).convert("RGBA")
+    grad.putalpha(fill_m)
+    layer.alpha_composite(grad)
+
+
+def vice_badge(text, style, W, scale=1.0):
+    """Neon pill badge (sunset gradient, white rim, pink glow). -> RGBA image"""
+    fs = round(0.05 * W * scale)
+    fnt = captions.font(style["fonts"]["sticker"], fs)
+    tw = fnt.getlength(text)
+    bw, bh, g = int(tw + fs * 1.3), int(fs * 1.65), int(fs * 0.7)
+    cw, chh = bw + 2 * g, bh + 2 * g
+    im = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
+    S = 3
+    m = Image.new("L", (cw * S, chh * S), 0)
+    ImageDraw.Draw(m).rounded_rectangle((g * S, g * S, (g + bw) * S, (g + bh) * S), radius=bh * S // 2, fill=255)
+    m = m.resize((cw, chh), Image.LANCZOS)
+    glow = m.filter(ImageFilter.GaussianBlur(fs * 0.35))
+    im.alpha_composite(Image.merge("RGBA", [Image.new("L", (cw, chh), c) for c in VICE["glow"]] + [glow]))
+    rim = m.filter(ImageFilter.MaxFilter(2 * max(1, round(fs * 0.06)) + 1))
+    im.alpha_composite(Image.merge("RGBA", [Image.new("L", (cw, chh), 255)] * 3 + [rim]))
+    xx = np.tile(np.linspace(0, 1, cw, dtype=np.float32), (chh, 1))
+    grad = Image.fromarray(_lerp_stops(VICE["badge"], xx).astype(np.uint8)).convert("RGBA")
+    grad.putalpha(m)
+    im.alpha_composite(grad)
+    d = ImageDraw.Draw(im)
+    d.text((cw / 2, chh / 2), text, font=fnt, fill=(255, 255, 255, 255), anchor="mm",
+           stroke_width=max(2, round(fs * 0.07)), stroke_fill=VICE["outline"] + (255,))
+    return im
+
+
 def make_thumbnail(plan, out):
     spec = plan["spec"].get("thumbnail")
     if not spec:
@@ -116,7 +208,15 @@ def make_thumbnail(plan, out):
     im = crop_to(im, W, H, spec.get("zoom", 1.0), spec.get("focus", [0.5, 0.5]), clip["cx"])
     if spec.get("flip"):
         im = im.transpose(Image.FLIP_LEFT_RIGHT)
-    im = grade(im, T["grade"]).convert("RGBA")
+    theme = spec.get("theme", T.get("theme"))
+    if theme not in (None, "classic", "vice"):
+        die(f"thumbnail.theme '{theme}' unknown. Use \"classic\" or \"vice\" (GTA 6 neon look)")
+    vice = theme == "vice"
+    g = dict(T["grade"], **({"top_shade": 0.12, "vignette": 0.15, "saturation": 1.3} if vice else {}))
+    im = grade(im, g)
+    if vice:
+        im = vice_grade(im)
+    im = im.convert("RGBA")
 
     title = spec.get("title") or []
     if isinstance(title, str):
@@ -131,13 +231,17 @@ def make_thumbnail(plan, out):
         y = spec.get("title_y", T["title_y"]) * H
         for i, line in enumerate(title):
             col = T["title_colors"][min(i, len(T["title_colors"]) - 1)]
-            outlined_text(im, (W / 2, y), line, fnt, col, max(2, round(fs * 0.075)))
+            if vice:
+                stops = VICE["line_grads"][min(i, len(VICE["line_grads"]) - 1)]
+                vice_text(im, (W / 2, y), line, fnt, stops, max(3, round(fs * 0.085)))
+            else:
+                outlined_text(im, (W / 2, y), line, fnt, col, max(2, round(fs * 0.075)))
             y += fs * 1.16
 
     st = spec.get("sticker")
     if st:
         st = {"text": st} if isinstance(st, str) else st
-        b = burst(st["text"], style, W, st.get("size", 1.0))
+        b = (vice_badge if vice else burst)(st["text"], style, W, st.get("size", 1.0))
         b = b.rotate(st.get("rot", -5), expand=True, resample=Image.BICUBIC)
         px, py = st.get("at", [0.70, 0.55])
         x = min(max(round(px * W - b.width / 2), 0), W - b.width)
