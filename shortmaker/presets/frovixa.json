@@ -160,5 +160,7 @@
       "top_shade": 0.4
     },
     "brand_y": 0.955
-  }
+  },
+  "palette": [],
+  "name_ignore": "\\(?gta-?v\\)?"
 }

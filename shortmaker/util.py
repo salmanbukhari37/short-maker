@@ -11,7 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent      # the shorts-maker folder
+PKG = Path(__file__).resolve().parent              # the installed package (fonts, presets)
+ROOT = PKG.parent                                  # the repo folder when run from a checkout
 SR = 48000                                         # working audio sample rate
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".m4v", ".webm"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
@@ -81,7 +82,7 @@ def run(args, check=True, binary=False):
         tail = p.stderr.decode("utf-8", "replace").strip().splitlines()[-12:]
         if p.returncode < 0 or p.returncode == 137:
             tail.append(f"the process was killed (signal {abs(p.returncode)}) - usually out of memory. "
-                        "Try a lower --res, or render on the PC with RENDER_8K_GPU.bat")
+                        "Try a lower --res, or use a PC with more memory")
         raise SMError("command failed: " + " ".join(args[:6]) + " ...\n  " + "\n  ".join(tail))
     return p.stdout if binary else p.stdout.decode("utf-8", "replace")
 

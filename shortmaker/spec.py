@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 from . import audio, captions, video
-from .style import asset, load_style
+from .style import asset, assign_colours, load_style
 from .util import AUDIO_EXT, VIDEO_EXT, SMError, die, load_json, probe, ts
 
 VOICE_DIRS = ["", "audio", "voice", "voices", "vo"]
@@ -21,11 +21,18 @@ _NAME_RE = re.compile(r"^(?P<spk>.+?)-(?P<date>\d{4}-\d{2}-\d{2}-\d{2}-\d{2})-(?
 # ------------------------------------------------------------------ discovery
 
 def parse_voice_name(stem, style):
-    """'Trevor-Philips-2026-11-13-18-45-[proud]-I-make-thi' -> (who, tags, hint, date)"""
+    """'Sam-Miller-2026-11-13-18-45-[proud]-I-make-thi' -> (who, tags, hint, date)"""
     m = _NAME_RE.match(stem)
+    if not m and "__" in stem:                    # speaker__what-they-say.mp3
+        spk, _, hint = stem.partition("__")
+        spk = spk.strip().lower()
+        return style["aliases"].get(spk, spk) or None, "", re.sub(r"[-_\s]+", " ", hint).strip(), ""
     if not m:
         return None, "", stem.replace("-", " ").replace("_", " ").strip(), ""
-    spk = re.sub(r"\(?gta-?v\)?", "", m.group("spk").lower()).strip("-_ ")
+    spk = m.group("spk").lower()
+    if style.get("name_ignore"):
+        spk = re.sub(style["name_ignore"], "", spk)
+    spk = spk.strip("-_ ")
     spk = re.sub(r"-+", "-", spk)
     who = style["aliases"].get(spk) or spk.split("-")[0]
     rest = m.group("rest")
@@ -128,7 +135,7 @@ def load_spec(folder):
 def resolve(folder):
     folder = Path(folder).resolve()
     spec = load_spec(folder)
-    style = load_style(spec.get("style"))
+    style = load_style(spec.get("style"), folder)
     found = discover(folder, style)
     warn = []
 
@@ -295,6 +302,8 @@ def resolve(folder):
             a["t1"] = b["t0"]
     caps = sorted((c for c in caps if c["t1"] - c["t0"] >= 0.06), key=lambda c: c["t0"])
 
+    style = assign_colours(style, [c["who"] for c in caps])
+
     # ---- effects
     flashes = []
     for i, f in enumerate(spec.get("fx") or []):
@@ -338,8 +347,8 @@ def resolve(folder):
     if spec.get("cta"):
         c = {} if spec["cta"] is True else dict(spec["cta"])
         _keys(c, {"at", "y"}, "cta")
-        f = asset(style["cta"]["file"])
-        if f.is_file():
+        f = asset(style["cta"]["file"]) if style["cta"].get("file") else None
+        if f and f.is_file():
             info = probe(f)
             at = min(_num(c.get("at", T * 0.45), "cta.at", 0, T), max(0.0, T - 0.5))
             yoff = _num(c.get("y", 0), "cta.y", -0.2, 0.7)
@@ -350,7 +359,7 @@ def resolve(folder):
                 warn.append(f"cta ({ts(at)}-{ts(at + cta['dur'])}) overlaps caption \"{hit[0]['text']}\" - "
                             f"move cta.at to a gap, or push it down with \"y\": 0.5 (fraction of frame height)")
         else:
-            warn.append(f"cta skipped: {f} not found (set cta.file in style.json)")
+            warn.append(f"cta skipped: {f} not found" if f else "cta skipped: set cta.file in style.json to your overlay video")
 
     name = re.sub(r"[^\w\-]+", "_", spec.get("name") or folder.name).strip("_") or "short"
     return {"name": name, "folder": folder, "work": folder / "_sm", "style": style, "spec": spec,

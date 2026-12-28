@@ -93,7 +93,7 @@ def burst(text, style, W, scale=1.0):
     return im
 
 
-# ---------------------------------------------------------------- "vice" theme (GTA 6 / Vice City look)
+# ---------------------------------------------------------------- "vice" theme (neon sunset look)
 VICE = {
     "shadow": (0.30, 0.06, 0.55),      # purple shadows
     "high": (1.00, 0.58, 0.42),        # warm sunset highlights
@@ -210,7 +210,7 @@ def make_thumbnail(plan, out):
         im = im.transpose(Image.FLIP_LEFT_RIGHT)
     theme = spec.get("theme", T.get("theme"))
     if theme not in (None, "classic", "vice"):
-        die(f"thumbnail.theme '{theme}' unknown. Use \"classic\" or \"vice\" (GTA 6 neon look)")
+        die(f"thumbnail.theme '{theme}' unknown. Use \"classic\" or \"vice\" (neon sunset look)")
     vice = theme == "vice"
     g = dict(T["grade"], **({"top_shade": 0.12, "vignette": 0.15, "saturation": 1.3} if vice else {}))
     im = grade(im, g)
@@ -250,7 +250,7 @@ def make_thumbnail(plan, out):
 
     if spec.get("brand", True) and style.get("brand"):
         fnt = captions.font(style["fonts"]["caption"], round(0.026 * W))
-        text = "  ".join(style["brand"].upper()) if False else "  ".join(style["brand"].upper())
+        text = "  ".join(style["brand"].upper())
         outlined_text(im, (W / 2, T["brand_y"] * H), text, fnt, (255, 255, 255), 0, anchor="mm")
     im.convert("RGB").save(out, quality=93)
     return out

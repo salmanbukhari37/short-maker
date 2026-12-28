@@ -6,3 +6,9 @@ _sm/
 *.mp3
 *.wav
 bin/
+/style.json
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/

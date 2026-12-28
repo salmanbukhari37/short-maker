@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "short-maker"
+description = "Turn a clip and voice lines into a finished vertical Short and thumbnail from one small JSON file."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "shortmaker/fonts/OFL-*.txt"]
+authors = [{ name = "Salman Bukhari" }]
+keywords = ["youtube-shorts", "video", "ffmpeg", "captions", "thumbnail"]
+dependencies = ["pillow>=10.1", "numpy>=1.26"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+shortmaker = "shortmaker.cli:main"
+
+[project.urls]
+Repository = "https://github.com/salmanbukhari37/short-maker"
+
+[tool.setuptools]
+packages = ["shortmaker"]
+
+[tool.setuptools.package-data]
+shortmaker = ["fonts/*", "presets/*.json"]
+
+[tool.setuptools.dynamic]
+version = { attr = "shortmaker.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
